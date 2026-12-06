@@ -12,6 +12,7 @@ then drive the physical lights.
 - 8 effects: Off, Solid, Breathe, Rainbow, Comet chase, Candy cane, Twinkle, Rainbow spaz
 - Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
 - Live preview canvas that mirrors the real tree when connected
+- Photos of the real tree below the controls (resized to 1200 px, metadata stripped)
 - Passcode-protected control; everyone else gets a browser-only preview
 - Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
 - Starts automatically on boot with the lights off; they also turn off cleanly when the service stops
@@ -81,7 +82,8 @@ Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
 | `engine.py` | Background render loop; simulator mode when not on a Pi |
 | `effects.py` | The effects (each is a small class) |
 | `config.py` | Pixel count, pin, FPS, limits; reads `.env` values |
-| `static/index.html` | Web UI: preview mode, connect flow, live tree canvas |
+| `static/index.html` | Web UI: preview mode, connect flow, live tree canvas, photo gallery |
+| `static/photos/` | Photos of the real tree shown on the page |
 | `deploy.sh` | Mac → Pi: copy, install, restart service |
 | `run_local.sh` | Run on the Mac in simulator mode |
 | `stop.sh` / `logs.sh` | Stop the app / watch logs on the Pi |

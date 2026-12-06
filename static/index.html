@@ -42,6 +42,10 @@
   #msg.err { color: var(--red); }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
   dialog input { font: inherit; padding: 10px; width: 100%; margin: 10px 0; border-radius: 8px; border: 1px solid var(--line); background: #0b100e; color: var(--text); }
+  .photos { margin-top: 16px; }
+  .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 720px) { .gallery { grid-template-columns: 1fr; } }
+  .gallery img { width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; display: block; border-radius: 10px; background: #050807; }
   footer { margin-top: 20px; color: var(--muted); font-size: 12px; text-align: center; }
   footer a { color: var(--muted); }
 </style>
@@ -88,6 +92,17 @@
       <div id="msg" class="hint"></div>
     </section>
   </div>
+
+  <!-- Photos of the real tree. To add one: put a ~1200px-wide JPEG in static/photos
+       and copy one <a> line. loading="lazy" means they only download when scrolled to. -->
+  <section class="card photos">
+    <h2>The real tree</h2>
+    <div class="gallery">
+      <a href="/static/photos/tree-blue.jpg" target="_blank" rel="noopener"><img src="/static/photos/tree-blue.jpg" width="1200" height="1500" loading="lazy" alt="The LED tree glowing blue and purple, with the Raspberry Pi wired up at its base"></a>
+      <a href="/static/photos/tree-green-red.jpg" target="_blank" rel="noopener"><img src="/static/photos/tree-green-red.jpg" width="1200" height="1500" loading="lazy" alt="The LED tree lit green on top and red on the bottom"></a>
+      <a href="/static/photos/tree-rainbow.jpg" target="_blank" rel="noopener"><img src="/static/photos/tree-rainbow.jpg" width="1200" height="1500" loading="lazy" alt="The LED tree showing a rainbow in a dark living room, reflected in the window and floor"></a>
+    </div>
+  </section>
 
   <footer>Raspberry Pi 3 · FastAPI · 250 × WS2811 · <a href="/docs">API docs</a></footer>
 </main>
