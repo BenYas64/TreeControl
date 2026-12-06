@@ -43,12 +43,13 @@ class LedEngine:
     def __init__(self):
         self.n = config.LED_COUNT
         self.lock = threading.Lock()
-        self.effect_name = config.DEFAULT_EFFECT if config.DEFAULT_EFFECT in EFFECTS else "rainbow"
+        self.effect_name = config.DEFAULT_EFFECT if config.DEFAULT_EFFECT in EFFECTS else "off"
         self.color = hex_to_rgb(config.DEFAULT_COLOR)
         self.brightness = min(config.DEFAULT_BRIGHTNESS, config.MAX_BRIGHTNESS)
         self.speed = 1.0
         self._effect = EFFECTS[self.effect_name](self.n)
         self._t = 0.0
+        self._last_change = time.monotonic()  # for the idle auto-off
         self._frame = [(0, 0, 0)] * self.n
         self._stop = threading.Event()
         self._thread = None
@@ -80,25 +81,43 @@ class LedEngine:
         self._write([(0, 0, 0)] * self.n, 0)
 
     # ---------- settings (called from the API) ----------
+    # Every setter restarts the idle timer, so the tree only turns itself off
+    # once nobody has changed anything for IDLE_OFF_MINUTES.
     def set_effect(self, name):
         if name not in EFFECTS:
             raise KeyError(name)
         with self.lock:
-            self.effect_name = name
-            self._effect = EFFECTS[name](self.n)
-            self._t = 0.0
+            self._switch_effect(name)
+            self._last_change = time.monotonic()
 
     def set_color(self, hex_value):
         with self.lock:
             self.color = hex_to_rgb(hex_value)
+            self._last_change = time.monotonic()
 
     def set_brightness(self, value):
         with self.lock:
             self.brightness = max(0, min(int(value), config.MAX_BRIGHTNESS))
+            self._last_change = time.monotonic()
 
     def set_speed(self, value):
         with self.lock:
             self.speed = max(0.1, min(float(value), 5.0))
+            self._last_change = time.monotonic()
+
+    def _switch_effect(self, name):
+        # Caller must hold self.lock
+        self.effect_name = name
+        self._effect = EFFECTS[name](self.n)
+        self._t = 0.0
+
+    def _turn_off_if_idle(self, now):
+        # Caller must hold self.lock. Runs on the render thread, so it works
+        # even when no one has the web page open.
+        limit = config.IDLE_OFF_MINUTES * 60
+        if limit > 0 and self.effect_name != "off" and now - self._last_change >= limit:
+            log.info("No changes for %g minutes - turning the lights off", config.IDLE_OFF_MINUTES)
+            self._switch_effect("off")
 
     def state(self):
         with self.lock:
@@ -124,6 +143,7 @@ class LedEngine:
             last = now
 
             with self.lock:
+                self._turn_off_if_idle(now)
                 dt = real_dt * self.speed
                 self._t += dt
                 t = self._t

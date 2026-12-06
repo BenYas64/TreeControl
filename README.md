@@ -14,7 +14,9 @@ then drive the physical lights.
 - Live preview canvas that mirrors the real tree when connected
 - Passcode-protected control; everyone else gets a browser-only preview
 - Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
-- Starts automatically on boot; lights turn off cleanly when the service stops
+- Starts automatically on boot with the lights off; they also turn off cleanly when the service stops
+- Turns the lights off after 15 minutes with no changes from the app (set `TREE_IDLE_OFF_MINUTES`
+  in `.env` to change it, or `0` to never turn off)
 - Simulator mode for development on a Mac (no Pi or LEDs needed)
 - Auto-generated API docs at `/docs`
 
