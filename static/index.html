@@ -94,13 +94,15 @@
   </div>
 
   <!-- Photos of the real tree. To add one: put a ~1200px-wide JPEG in static/photos
-       and copy one <a> line. loading="lazy" means they only download when scrolled to. -->
+       and copy one <a> line. loading="lazy" means they only download when scrolled to.
+       If you replace a photo, bump its ?v= number so Cloudflare and browsers don't
+       keep showing a cached copy of the old one. -->
   <section class="card photos">
     <h2>The real tree</h2>
     <div class="gallery">
       <a href="/static/photos/tree-blue.jpg" target="_blank" rel="noopener"><img src="/static/photos/tree-blue.jpg" width="1200" height="1500" loading="lazy" alt="The LED tree glowing blue and purple, with the Raspberry Pi wired up at its base"></a>
       <a href="/static/photos/tree-green-red.jpg" target="_blank" rel="noopener"><img src="/static/photos/tree-green-red.jpg" width="1200" height="1500" loading="lazy" alt="The LED tree lit green on top and red on the bottom"></a>
-      <a href="/static/photos/tree-rainbow.jpg" target="_blank" rel="noopener"><img src="/static/photos/tree-rainbow.jpg" width="1200" height="1500" loading="lazy" alt="The LED tree showing a rainbow in a dark living room, reflected in the window and floor"></a>
+      <a href="/static/photos/tree-rainbow.jpg?v=2" target="_blank" rel="noopener"><img src="/static/photos/tree-rainbow.jpg?v=2" width="884" height="1105" loading="lazy" alt="The LED tree showing a rainbow in a dark living room, reflected in the window and floor"></a>
     </div>
   </section>
 
