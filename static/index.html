@@ -301,7 +301,7 @@ $("lockform").addEventListener("submit", async (ev) => {
     $("lock").close();
   } catch (e) {
     passcode = "";
-    $("lockmsg").textContent = e.locked ? "Wrong passcode." : "Can't reach the tree: " + e.message;
+    $("lockmsg").textContent = e.locked ? "Wrong passcode." : e.message;
   }
 });
 $("cancel").onclick = () => $("lock").close();

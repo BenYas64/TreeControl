@@ -5,10 +5,13 @@ On the Pi it runs as the treecontrol systemd service (see deploy.sh).
 """
 import logging
 import secrets
+import threading
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException # type: ignore
+from fastapi import Depends, FastAPI, Header, HTTPException, Request # type: ignore
 from fastapi.responses import FileResponse # type: ignore
 from fastapi.staticfiles import StaticFiles # type: ignore
 from pydantic import BaseModel, Field # type: ignore
@@ -34,9 +37,41 @@ app = FastAPI(title="TreeControl", description="Control Ben's LED tree", lifespa
 
 
 # ---------- auth ----------
-def require_passcode(x_passcode: str = Header(default="")):
-    if config.PASSCODE and not secrets.compare_digest(x_passcode, config.PASSCODE):
-        raise HTTPException(status_code=401, detail="Wrong passcode")
+MAX_FAILS = 10      # wrong passcodes allowed per IP...
+FAIL_WINDOW = 600   # ...within this many seconds, before that IP is locked out
+_fails = defaultdict(deque)  # IP -> time.monotonic() timestamps of recent wrong passcodes
+_fails_lock = threading.Lock()
+
+
+def client_ip(request: Request) -> str:
+    # Trusting CF-Connecting-IP is safe because the app only listens on 127.0.0.1,
+    # so every request arrives through the Cloudflare Tunnel, which sets this header.
+    ip = request.headers.get("cf-connecting-ip")
+    if ip:
+        return ip
+    return request.client.host if request.client else "?"
+
+
+def require_passcode(request: Request, x_passcode: str = Header(default="")):
+    if not config.PASSCODE:
+        return  # no passcode configured: no auth
+    ip = client_ip(request)
+    with _fails_lock:
+        fails = _fails[ip]
+        now = time.monotonic()
+        while fails and now - fails[0] > FAIL_WINDOW:
+            fails.popleft()
+        if not fails:
+            del _fails[ip]  # don't keep an entry for every IP that ever connected
+        elif len(fails) >= MAX_FAILS:
+            raise HTTPException(status_code=429, detail="Too many wrong passcodes. Try again in 10 minutes.")
+    # Compare bytes, so non-ASCII input can't make compare_digest raise
+    if secrets.compare_digest(x_passcode.encode(), config.PASSCODE.encode()):
+        return
+    with _fails_lock:
+        _fails[ip].append(time.monotonic())
+    logging.warning("Wrong passcode from %s", ip)
+    raise HTTPException(status_code=401, detail="Wrong passcode")
 
 
 # ---------- request bodies ----------

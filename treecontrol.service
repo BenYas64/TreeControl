@@ -1,13 +1,13 @@
 [Unit]
-Description=TreeCtl LED tree web app
+Description=TreeControl LED tree web app
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=root
-WorkingDirectory=/home/benspi3/treectl
-EnvironmentFile=-/home/benspi3/treectl/.env
-ExecStart=/home/benspi3/treectl/venv/bin/uvicorn app:app --host 0.0.0.0 --port 8077
+WorkingDirectory=/home/benspi3/treecontrol
+EnvironmentFile=-/home/benspi3/treecontrol/.env
+ExecStart=/home/benspi3/treecontrol/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8077
 Restart=on-failure
 RestartSec=3
 

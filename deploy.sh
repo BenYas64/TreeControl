@@ -25,4 +25,4 @@ echo
 curl -s localhost:8077/api/state && echo
 REMOTE
 
-echo "Deployed. LAN: http://BensPi3.local:8077   Public: https://tree.dynastylr.site"
+echo "Deployed: https://tree.dynastylr.site"

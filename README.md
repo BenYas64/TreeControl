@@ -100,7 +100,7 @@ The badge shows "connected (simulator)" after connecting; the preview shows what
 1. create a `.env` and set `TREE_PASSCODE`.
 2. Stop any running Tree Scripts (Ctrl+C) — only one program can drive the LEDs.
 3. `./deploy.sh`
-4. Test on the LAN: http://BensPi3.local:8077
+4. Open https://tree.dynastylr.site (the app only listens on the Pi itself, so it is reached through the tunnel).
 
 To free the LEDs for other scripts later: `./stop.sh`. To bring the app back: `./deploy.sh`.
 
@@ -151,8 +151,12 @@ loss (about 90 seconds). The Pi 3 draws roughly 1–2 W, so it can stay on all s
 
 - Changes require the passcode, sent as the `X-Passcode` header and checked with a
   constant-time comparison. Read-only routes are public.
+- After 10 wrong passcodes in 10 minutes, that visitor's IP is locked out for 10 minutes (uses
+  Cloudflare's `CF-Connecting-IP` header), which stops brute-forcing.
 - The passcode lives only in `.env` on the Pi (git-ignored), never in the code.
 - No inbound ports are open; all traffic comes through the Cloudflare Tunnel over HTTPS.
+- The app listens on `127.0.0.1` only, so the sole way in is through the Cloudflare Tunnel;
+  devices on the home Wi-Fi can't bypass it.
 - Brightness can be capped with `TREE_MAX_BRIGHTNESS` to protect the power supply.
 - The tunnel token is a secret and is not stored in this repository.
 
