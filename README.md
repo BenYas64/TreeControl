@@ -1,0 +1,164 @@
+# TreeControl
+
+A Python web app that controls a 250-pixel WS2811 LED Christmas tree from any browser.
+Live at **https://tree.dynastylr.site**.
+
+Anyone can open the site and play with the effects in **preview mode**, which runs entirely in
+their browser. Entering the passcode **connects them to the real tree**, and the same controls
+then drive the physical lights.
+
+## Features
+
+- 8 effects: Off, Solid, Breathe, Rainbow, Comet chase, Candy cane, Twinkle, Rainbow spaz
+- Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
+- Live preview canvas that mirrors the real tree when connected
+- Passcode-protected control; everyone else gets a browser-only preview
+- Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
+- Starts automatically on boot; lights turn off cleanly when the service stops
+- Simulator mode for development on a Mac (no Pi or LEDs needed)
+- Auto-generated API docs at `/docs`
+
+## Architecture
+
+```
+Browser (phone / laptop)
+ ├─ Preview mode: effects run in JavaScript, nothing sent to the tree
+ └─ Connected mode: passcode → API calls below
+   │  HTTPS  tree.dynastylr.site
+   ▼
+Cloudflare (DNS + TLS)
+   ▼
+Cloudflare Tunnel "tree"  (outbound-only connection from the Pi)
+   ▼
+Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
+ ├─ systemd service "cloudflared"  → forwards to http://localhost:8077
+ └─ systemd service "treecontrol"
+     └─ uvicorn → FastAPI app (app.py)
+         ├─ GET  /               web UI (static/index.html)
+         ├─ GET  /api/effects    list of effects
+         ├─ GET  /api/state      current effect / color / brightness / speed
+         ├─ GET  /api/frame      current color of every pixel (live preview)
+         ├─ POST /api/auth       check passcode                ┐
+         ├─ POST /api/effect     {name}                        │ need
+         ├─ POST /api/color      {hex}                         │ X-Passcode
+         ├─ POST /api/brightness {value 0-255}                 │ header
+         └─ POST /api/speed      {value 0.1-5}                 ┘
+              │ (settings behind a lock)
+              ▼
+         LedEngine thread (engine.py) – renders effects.py at 40 fps
+              ▼
+         rpi_ws281x → GPIO18 → 250 × WS2811 (12 V)
+```
+
+### Design choices
+
+- **Only the engine thread touches the LEDs.** API requests just change settings behind a lock,
+  so many users can click at once without flicker, races or crashes.
+- **Preview mode runs client-side.** The effects are mirrored in JavaScript, so visitors without
+  the passcode can't affect the tree and put no animation load on the Pi.
+- **Cloudflare Tunnel instead of port forwarding.** The Pi makes an outbound connection to
+  Cloudflare, so the home router has no open ports and the Pi's IP address doesn't matter.
+- **The tree has its own tunnel** on the Pi 3, separate from the DynastyLR server, so either
+  project can go down without affecting the other.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3, FastAPI, uvicorn, Pydantic |
+| LED driver | rpi_ws281x (PWM/DMA on GPIO18) |
+| Frontend | Plain HTML/CSS/JavaScript, Canvas 2D |
+| Hosting | Raspberry Pi 3 Model B, systemd |
+| Networking | Cloudflare Tunnel (cloudflared), Cloudflare DNS |
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `app.py` | FastAPI routes, passcode check, starts/stops the engine |
+| `engine.py` | Background render loop; simulator mode when not on a Pi |
+| `effects.py` | The effects (each is a small class) |
+| `config.py` | Pixel count, pin, FPS, limits; reads `.env` values |
+| `static/index.html` | Web UI: preview mode, connect flow, live tree canvas |
+| `deploy.sh` | Mac → Pi: copy, install, restart service |
+| `run_local.sh` | Run on the Mac in simulator mode |
+| `stop.sh` / `logs.sh` | Stop the app / watch logs on the Pi |
+| `treecontrol.service` | systemd unit (runs as root for GPIO access) |
+| `.env.example` | Template for passcode and limits (real `.env` is git-ignored) |
+
+## Run locally (no Pi needed)
+
+```bash
+./run_local.sh
+# open http://localhost:8077  (API docs at /docs)
+```
+
+The badge shows "connected (simulator)" after connecting; the preview shows what the tree would do.
+
+## Deploy to the Pi
+
+1. create a `.env` and set `TREE_PASSCODE`.
+2. Stop any running Tree Scripts (Ctrl+C) — only one program can drive the LEDs.
+3. `./deploy.sh`
+4. Test on the LAN: http://BensPi3.local:8077
+
+To free the LEDs for other scripts later: `./stop.sh`. To bring the app back: `./deploy.sh`.
+
+## Cloudflare Tunnel setup
+
+The tunnel is dashboard-managed and runs on the same Pi as the app.
+
+1. In **one.dash.cloudflare.com** (the account that owns `dynastylr.site`):
+   **Networks → Tunnels → Create a tunnel → Cloudflared**, named `tree`.
+2. On the Pi, install cloudflared (Debian / arm64 commands from the dashboard), then run the
+   dashboard's `sudo cloudflared service install <token>` command.
+3. Add a public hostname to the tunnel:
+
+   | Field | Value |
+   |---|---|
+   | Subdomain | `tree` |
+   | Domain | `dynastylr.site` |
+   | Type | `HTTP` |
+   | URL | `localhost:8077` |
+
+Cloudflare creates the `tree` CNAME record automatically.
+
+### Gotchas we hit
+
+- **Commands ran on the Mac instead of the Pi.** SSH in first (`ssh benspi3@BensPi3.local`);
+  the prompt should read `benspi3@BensPi3`.
+- **"This domain isn't a zone on your account."** The tunnel was created in a different
+  Cloudflare account from the domain. Recreate the tunnel in the account that owns the domain,
+  then on the Pi: `sudo cloudflared service uninstall` and reinstall with the new token.
+- **502 Bad Gateway.** The service type was `HTTPS`. It must be `HTTP`: Cloudflare handles
+  HTTPS for visitors; the hop inside the Pi is plain HTTP. If it still fails, try
+  `127.0.0.1:8077` instead of `localhost:8077`.
+
+## Availability
+
+The site is served by the Pi, so it is up only while the Pi is on and online. Both `treecontrol`
+and `cloudflared` are enabled in systemd and recover automatically after a reboot or power
+loss (about 90 seconds). The Pi 3 draws roughly 1–2 W, so it can stay on all season.
+
+| If this fails… | Effect |
+|---|---|
+| Pi 3 off / `cloudflared` stopped | Cloudflare error 1033 / 530 |
+| `treecontrol` stopped | Cloudflare error 502 |
+| Home internet down | Site unreachable |
+| DynastyLR Pi down | No effect on the tree site |
+
+## Security
+
+- Changes require the passcode, sent as the `X-Passcode` header and checked with a
+  constant-time comparison. Read-only routes are public.
+- The passcode lives only in `.env` on the Pi (git-ignored), never in the code.
+- No inbound ports are open; all traffic comes through the Cloudflare Tunnel over HTTPS.
+- Brightness can be capped with `TREE_MAX_BRIGHTNESS` to protect the power supply.
+- The tunnel token is a secret and is not stored in this repository.
+
+## Adding an effect
+
+1. Write a class in `effects.py` with `render(self, t, dt, color)` returning one `(r, g, b)` per
+   pixel, and add it to `EFFECTS`. It appears in the UI automatically.
+2. For it to work in preview mode, add a matching JavaScript version to `FX` in
+   `static/index.html` (same name as the `EFFECTS` key).

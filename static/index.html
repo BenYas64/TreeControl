@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TreeControl</title>
+<style>
+  :root {
+    --bg: #0d1412; --panel: #16211d; --line: #24332d; --text: #e9f1ec;
+    --muted: #8aa197; --accent: #e8b04a; --red: #d9534f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: .5px; }
+  h1 span { color: var(--accent); }
+  .badge { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.live { color: #7ee2a0; border-color: #2f5a3f; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+  canvas { width: 100%; aspect-ratio: 3 / 4; display: block; border-radius: 10px; background: #050807; }
+  .effects { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  button {
+    font: inherit; color: var(--text); background: #1d2b26; border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button.active { background: var(--accent); color: #1a1405; border-color: var(--accent); font-weight: 600; }
+  label { display: block; margin: 14px 0 6px; color: var(--muted); font-size: 13px; }
+  label b { color: var(--text); font-weight: 600; float: right; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type=color] { width: 48px; height: 38px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
+  .swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 16px; }
+  #msg.err { color: var(--red); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  dialog input { font: inherit; padding: 10px; width: 100%; margin: 10px 0; border-radius: 8px; border: 1px solid var(--line); background: #0b100e; color: var(--text); }
+  footer { margin-top: 20px; color: var(--muted); font-size: 12px; text-align: center; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tree<span>Control</span></h1>
+    <div class="row">
+      <span id="mode" class="badge">preview only</span>
+      <button id="connect" class="active">Connect to tree</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Live preview</h2>
+      <canvas id="tree" width="600" height="800"></canvas>
+      <div id="previewhint" class="hint"></div>
+    </section>
+
+    <section class="card">
+      <h2>Effect</h2>
+      <div id="effects" class="effects"></div>
+
+      <label>Color</label>
+      <div class="row">
+        <input type="color" id="color" value="#ff3c00">
+        <button class="swatch" style="background:#ff0000" data-c="#ff0000" aria-label="red"></button>
+        <button class="swatch" style="background:#00c040" data-c="#00c040" aria-label="green"></button>
+        <button class="swatch" style="background:#ffffff" data-c="#ffffff" aria-label="white"></button>
+        <button class="swatch" style="background:#ffb347" data-c="#ffb347" aria-label="warm white"></button>
+        <button class="swatch" style="background:#3070ff" data-c="#3070ff" aria-label="blue"></button>
+        <button class="swatch" style="background:#b040ff" data-c="#b040ff" aria-label="purple"></button>
+      </div>
+      <div id="colorhint" class="hint"></div>
+
+      <label>Brightness <b id="bval">–</b></label>
+      <input type="range" id="brightness" min="0" max="255" value="128">
+
+      <label>Speed <b id="sval">–</b></label>
+      <input type="range" id="speed" min="0.1" max="5" step="0.1" value="1">
+
+      <div id="msg" class="hint"></div>
+    </section>
+  </div>
+
+  <footer>Raspberry Pi 3 · FastAPI · 250 × WS2811 · <a href="/docs">API docs</a></footer>
+</main>
+
+<dialog id="lock">
+  <form method="dialog" id="lockform">
+    <strong>Connect to the real tree</strong>
+    <div class="hint">Enter the passcode. Without it you can still play with the preview.</div>
+    <input id="pass" type="password" autocomplete="current-password" placeholder="Passcode">
+    <div class="row">
+      <button type="submit" class="active">Connect</button>
+      <button type="button" id="cancel">Cancel</button>
+    </div>
+    <div id="lockmsg" class="hint"></div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LED_COUNT_DEFAULT = 250;
+
+// mode: "guest" = preview runs in this browser only; "tree" = controls the real tree
+let mode = "guest";
+let effects = [];
+let serverInfo = { locked: true, max_brightness: 255, led_count: LED_COUNT_DEFAULT, hardware: false };
+let passcode = "";
+try { passcode = localStorage.getItem("treecontrol-pass") || ""; } catch (e) {}
+
+// =====================================================================
+// Effects for preview mode (JavaScript copies of effects.py)
+// =====================================================================
+function hsv(h, s = 1, v = 1) {
+  h = ((h % 1) + 1) % 1;
+  const i = Math.floor(h * 6), f = h * 6 - i;
+  const p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6].map((x) => x * 255);
+}
+const sc = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+function spawner() {
+  let debt = 0;
+  return (rate, dt) => { debt += rate * dt; const n = Math.floor(debt); debt -= n; return n; };
+}
+const randIdx = (n) => Math.floor(Math.random() * n);
+
+const FX = {
+  off: (n) => ({ render: () => Array(n).fill([0, 0, 0]) }),
+  solid: (n) => ({ render: (t, dt, c) => Array(n).fill(c) }),
+  breathe: (n) => ({
+    render: (t, dt, c) => Array(n).fill(sc(c, 0.1 + 0.9 * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / 3)))),
+  }),
+  rainbow: (n) => ({ render: (t) => Array.from({ length: n }, (_, i) => hsv(i / n + t * 0.2)) }),
+  chase: (n) => ({
+    render: (t, dt, c) => {
+      const head = (t * 60) % n;
+      return Array.from({ length: n }, (_, i) => {
+        const d = (((head - i) % n) + n) % n;
+        const k = Math.max(0, 1 - d / 30);
+        return sc(c, k * k);
+      });
+    },
+  }),
+  candycane: (n) => ({
+    render: (t) => Array.from({ length: n }, (_, i) =>
+      Math.floor((i + t * 10) / 8) % 2 === 0 ? [255, 0, 0] : [255, 255, 255]),
+  }),
+  twinkle: (n) => {
+    const lv = new Array(n).fill(0), spawn = spawner();
+    return {
+      render: (t, dt, c) => {
+        for (let k = spawn(40, dt); k > 0; k--) lv[randIdx(n)] = 1;
+        const fade = Math.exp(-dt * 3);
+        return lv.map((l, i) => { lv[i] = l * fade; return sc(c, 0.08 + 0.92 * l); });
+      },
+    };
+  },
+  spaz: (n) => {
+    const lv = new Array(n).fill(0), hue = new Array(n).fill(0), white = new Array(n).fill(false);
+    const spawn = spawner();
+    return {
+      render: (t, dt) => {
+        for (let k = spawn(480, dt); k > 0; k--) {
+          const i = randIdx(n);
+          lv[i] = 1; hue[i] = Math.random(); white[i] = Math.random() < 0.05;
+        }
+        const fade = Math.pow(0.8, dt * 60);
+        return lv.map((l, i) => {
+          const out = sc(white[i] ? [255, 255, 255] : hsv(hue[i]), l);
+          lv[i] = l * fade < 0.01 ? 0 : l * fade;
+          return out;
+        });
+      },
+    };
+  },
+};
+
+// Local (preview) state
+const local = { effect: "rainbow", color: "#ff3c00", brightness: 128, speed: 1.0 };
+let localFx = null, localT = 0;
+let treeState = {};
+let treePixels = [];
+
+const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+function newLocalEffect() {
+  localFx = (FX[local.effect] || FX.rainbow)(serverInfo.led_count);
+  localT = 0;
+}
+
+// =====================================================================
+// API helpers
+// =====================================================================
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Passcode": passcode },
+    body: JSON.stringify(body),
+  };
+  const res = await fetch(path, opts);
+  if (res.status === 401) {
+    const err = new Error("Wrong passcode"); err.locked = true; throw err;
+  }
+  if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  return res.json();
+}
+
+function showMsg(text, isErr) {
+  $("msg").textContent = text || "";
+  $("msg").className = "hint" + (isErr ? " err" : "");
+}
+
+async function sendToTree(path, body) {
+  try {
+    treeState = await api(path, body);
+    applyState(treeState);
+    showMsg("");
+  } catch (e) {
+    if (e.locked) { disconnect(); askPasscode("Passcode changed - please reconnect."); }
+    else showMsg(e.message, true);
+  }
+}
+
+function throttle(fn, ms) {
+  let last = 0, timer = null;
+  return (...args) => {
+    const now = Date.now();
+    clearTimeout(timer);
+    if (now - last >= ms) { last = now; fn(...args); }
+    else timer = setTimeout(() => { last = Date.now(); fn(...args); }, ms - (now - last));
+  };
+}
+const treeColor = throttle((v) => sendToTree("/api/color", { hex: v }), 120);
+const treeBright = throttle((v) => sendToTree("/api/brightness", { value: +v }), 120);
+const treeSpeed = throttle((v) => sendToTree("/api/speed", { value: +v }), 120);
+
+// One entry point for every control: goes to the tree or the preview depending on mode.
+function change(kind, value) {
+  if (mode === "tree") {
+    if (kind === "effect") sendToTree("/api/effect", { name: value });
+    if (kind === "color") treeColor(value);
+    if (kind === "brightness") treeBright(value);
+    if (kind === "speed") treeSpeed(value);
+    return;
+  }
+  local[kind] = kind === "effect" || kind === "color" ? value : +value;
+  if (kind === "effect") newLocalEffect();
+  applyState(local);
+}
+
+// =====================================================================
+// Connect / disconnect
+// =====================================================================
+function askPasscode(text) {
+  $("lockmsg").textContent = text || "";
+  $("pass").value = "";
+  if (!$("lock").open) $("lock").showModal();
+  $("pass").focus();
+}
+
+async function connect(code) {
+  passcode = code;
+  await api("/api/auth", {});            // throws if wrong
+  try { localStorage.setItem("treecontrol-pass", passcode); } catch (e) {}
+  mode = "tree";
+  treeState = await api("/api/state");
+  applyState(treeState);
+  updateModeUI();
+  pollTree();
+}
+
+function disconnect() {
+  mode = "guest";
+  passcode = "";
+  try { localStorage.removeItem("treecontrol-pass"); } catch (e) {}
+  applyState(local);
+  updateModeUI();
+}
+
+$("connect").onclick = async () => {
+  if (mode === "tree") return disconnect();
+  if (!serverInfo.locked) {             // no passcode configured on the server
+    try { await connect(""); } catch (e) { showMsg(e.message, true); }
+    return;
+  }
+  askPasscode();
+};
+
+$("lockform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await connect($("pass").value);
+    $("lock").close();
+  } catch (e) {
+    passcode = "";
+    $("lockmsg").textContent = e.locked ? "Wrong passcode." : "Can't reach the tree: " + e.message;
+  }
+});
+$("cancel").onclick = () => $("lock").close();
+
+function updateModeUI() {
+  const live = mode === "tree";
+  $("connect").textContent = live ? "Disconnect" : "Connect to tree";
+  $("connect").className = live ? "" : "active";
+  $("mode").textContent = live ? (serverInfo.hardware ? "● connected to tree" : "● connected (simulator)") : "preview only";
+  $("mode").className = "badge" + (live ? " live" : "");
+  $("previewhint").textContent = live
+    ? "Mirrors what the real tree is showing."
+    : "You're playing with a preview. Connect with the passcode to control the real tree.";
+}
+
+// =====================================================================
+// Controls
+// =====================================================================
+function renderEffects() {
+  $("effects").innerHTML = "";
+  for (const fx of effects) {
+    const b = document.createElement("button");
+    b.textContent = fx.label;
+    b.dataset.name = fx.name;
+    b.onclick = () => change("effect", fx.name);
+    $("effects").appendChild(b);
+  }
+}
+
+function applyState(s) {
+  document.querySelectorAll("#effects button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.name === s.effect));
+  if (document.activeElement !== $("color")) $("color").value = s.color;
+  $("brightness").max = serverInfo.max_brightness;
+  if (document.activeElement !== $("brightness")) $("brightness").value = s.brightness;
+  if (document.activeElement !== $("speed")) $("speed").value = s.speed;
+  $("bval").textContent = s.brightness;
+  $("sval").textContent = Number(s.speed).toFixed(1) + "×";
+  const fx = effects.find((e) => e.name === s.effect);
+  $("colorhint").textContent = fx && !fx.uses_color ? "This effect picks its own colors." : "";
+}
+
+$("color").addEventListener("input", (e) => change("color", e.target.value));
+$("brightness").addEventListener("input", (e) => { $("bval").textContent = e.target.value; change("brightness", e.target.value); });
+$("speed").addEventListener("input", (e) => { $("sval").textContent = (+e.target.value).toFixed(1) + "×"; change("speed", e.target.value); });
+document.querySelectorAll(".swatch").forEach((b) => b.onclick = () => change("color", b.dataset.c));
+
+// =====================================================================
+// Tree preview drawing
+// =====================================================================
+const canvas = $("tree"), ctx = canvas.getContext("2d");
+let layout = [];
+function buildLayout(n) {
+  layout = [];
+  const turns = 9;
+  for (let i = 0; i < n; i++) {
+    const h = i / (n - 1);
+    const a = h * turns * 2 * Math.PI;
+    const r = (1 - h) * 0.42 + 0.02;
+    layout.push({ x: 0.5 + Math.sin(a) * r, y: 0.92 - h * 0.82, depth: Math.cos(a) });
+  }
+  drawOrder = layout.map((p, i) => i).sort((a, b) => layout[a].depth - layout[b].depth);
+}
+let drawOrder = [];
+
+function draw(pixels, brightness) {
+  const W = canvas.width, H = canvas.height;
+  const kb = Math.sqrt(Math.max(0, brightness) / 255);   // rough "how bright it looks"
+  ctx.fillStyle = "#050807"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#2a1c12"; ctx.fillRect(W * 0.47, H * 0.92, W * 0.06, H * 0.06);
+  ctx.beginPath(); ctx.moveTo(W * 0.5, H * 0.08); ctx.lineTo(W * 0.06, H * 0.93); ctx.lineTo(W * 0.94, H * 0.93); ctx.closePath();
+  ctx.fillStyle = "#0b1a12"; ctx.fill();
+  ctx.globalCompositeOperation = "lighter";
+  for (const i of drawOrder) {
+    const c = pixels[i];
+    if (!c) continue;
+    const r = Math.round(c[0] * kb), g = Math.round(c[1] * kb), b = Math.round(c[2] * kb);
+    if (r + g + b < 3) continue;
+    const p = layout[i];
+    const front = 0.55 + 0.45 * (p.depth + 1) / 2;
+    const x = p.x * W, y = p.y * H, rad = 11 * front * 2.2;
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+    grad.addColorStop(0.35, `rgba(${r},${g},${b},0.66)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.globalAlpha = front;
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+}
+
+// Animation loop: preview mode renders locally, tree mode draws the server's frames.
+let lastTs = performance.now();
+function animate(ts) {
+  const dt = Math.min((ts - lastTs) / 1000, 0.1);
+  lastTs = ts;
+  if (mode === "guest") {
+    const d = dt * local.speed;
+    localT += d;
+    draw(localFx.render(localT, d, hexToRgb(local.color)), local.brightness);
+  } else {
+    draw(treePixels, treeState.brightness ?? 128);
+  }
+  requestAnimationFrame(animate);
+}
+
+// Polling only runs while connected.
+let polling = false;
+async function pollTree() {
+  if (polling) return;
+  polling = true;
+  let lastStatePoll = 0;
+  while (mode === "tree") {
+    try {
+      treePixels = (await api("/api/frame")).pixels.map(hexToRgb);
+      if (Date.now() - lastStatePoll > 2000) {
+        lastStatePoll = Date.now();
+        treeState = await api("/api/state");
+        applyState(treeState);
+      }
+    } catch (e) { showMsg("Lost connection to the tree…", true); }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  polling = false;
+}
+
+// =====================================================================
+// Start
+// =====================================================================
+(async function init() {
+  try {
+    effects = (await api("/api/effects")).filter((e) => FX[e.name]);
+    serverInfo = await api("/api/state");
+  } catch (e) {
+    effects = Object.keys(FX).map((name) => ({ name, label: name, uses_color: true }));
+    showMsg("Server unreachable - preview only.", true);
+  }
+  renderEffects();
+  buildLayout(serverInfo.led_count);
+  newLocalEffect();
+  applyState(local);
+  updateModeUI();
+  requestAnimationFrame(animate);
+  // Auto-reconnect on this device if a saved passcode still works
+  if (passcode || !serverInfo.locked) {
+    try { await connect(passcode); } catch (e) { passcode = ""; }
+  }
+})();
+</script>
+</body>
+</html>
