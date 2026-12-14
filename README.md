@@ -9,9 +9,13 @@ then drive the physical lights.
 
 ## Features
 
-- 8 effects: Off, Solid, Breathe, Rainbow, Comet chase, Candy cane, Twinkle, Rainbow spaz
+- 8 effects: Off, Solid, Wipe, Rainbow, Comet chase, Candy cane, Twinkle, Rainbow spaz
+- Effects follow the tree's real 3D shape (every light's position was mapped with a camera),
+  not the order of the wire: random colors wipe across the tree in random directions, rainbow
+  bands rise up it, the comet spirals around it, and the candy cane stripes turn like a barber pole
 - Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
-- Live preview canvas that mirrors the real tree when connected
+- Live preview canvas that draws every light at its real position and mirrors the real tree
+  when connected
 - Photos of the real tree below the controls (resized to 1200 px, metadata stripped)
 - Passcode-protected control; everyone else gets a browser-only preview
 - Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
@@ -41,6 +45,7 @@ Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
          ├─ GET  /api/effects    list of effects
          ├─ GET  /api/state      current effect / color / brightness / speed
          ├─ GET  /api/frame      current color of every pixel (live preview)
+         ├─ GET  /api/coords     3D position of every light (coords.csv)
          ├─ POST /api/auth       check passcode                ┐
          ├─ POST /api/effect     {name}                        │ need
          ├─ POST /api/color      {hex}                         │ X-Passcode
@@ -59,6 +64,12 @@ Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
   so many users can click at once without flicker, races or crashes.
 - **Preview mode runs client-side.** The effects are mirrored in JavaScript, so visitors without
   the passcode can't affect the tree and put no animation load on the Pi.
+- **Effects use the lights' 3D positions, not their order on the wire.** The wire is wrapped
+  around the branches by hand, so "light 100" says little about where that light is. Each light's
+  position (`coords.csv`, from photographing the tree from four sides) gives its height, its
+  angle around the trunk and its distance from the trunk, and the effects are written in
+  those terms. The server and the browser load the same file (via `/api/coords`), so the
+  preview matches the real tree. If the file is missing, the app falls back to an even spiral.
 - **Cloudflare Tunnel instead of port forwarding.** The Pi makes an outbound connection to
   Cloudflare, so the home router has no open ports and the Pi's IP address doesn't matter.
 - **The tree has its own tunnel** on the Pi 3, separate from the DynastyLR server, so either
@@ -81,6 +92,8 @@ Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
 | `app.py` | FastAPI routes, passcode check, starts/stops the engine |
 | `engine.py` | Background render loop; simulator mode when not on a Pi |
 | `effects.py` | The effects (each is a small class) |
+| `coords.py` | Loads the lights' 3D positions from `coords.csv` (spiral fallback) |
+| `coords.csv` | Mapped 3D position of every light (from `analyze_tree.py` in Tree Scripts) |
 | `config.py` | Pixel count, pin, FPS, limits; reads `.env` values |
 | `static/index.html` | Web UI: preview mode, connect flow, live tree canvas, photo gallery |
 | `static/photos/` | Photos of the real tree shown on the page |
@@ -167,6 +180,12 @@ loss (about 90 seconds). The Pi 3 draws roughly 1–2 W, so it can stay on all s
 ## Adding an effect
 
 1. Write a class in `effects.py` with `render(self, t, dt, color)` returning one `(r, g, b)` per
-   pixel, and add it to `EFFECTS`. It appears in the UI automatically.
+   pixel, and add it to `EFFECTS`. It appears in the UI automatically. Use each light's
+   position rather than its number: `self.x[i]` / `self.y[i]` (across the tree), `self.z[i]`
+   (height, 0–1), `self.angle[i]` (around the trunk, 0–1 turns) and `self.radius[i]` (distance
+   from the trunk).
 2. For it to work in preview mode, add a matching JavaScript version to `FX` in
-   `static/index.html` (same name as the `EFFECTS` key).
+   `static/index.html` (same name as the `EFFECTS` key, same math). The positions there are
+   `points[i]` (`[x, y, z]`), `Z[i]`, `ANGLE[i]` and `RADIUS[i]`.
+
+If the tree is re-mapped, copy the new `coords.csv` from Tree Scripts into this folder and deploy.

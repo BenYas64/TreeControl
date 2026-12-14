@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles # type: ignore
 from pydantic import BaseModel, Field # type: ignore
 
 import config
+from coords import tree_points
 from effects import EFFECTS
 from engine import HARDWARE, LedEngine
 
@@ -118,6 +119,13 @@ def get_state():
 @app.get("/api/frame")
 def get_frame():
     return {"pixels": engine.frame_hex()}
+
+
+@app.get("/api/coords")
+def get_coords():
+    # The browser uses these to draw the preview and to run the same effects in preview mode
+    points, mapped = tree_points(config.LED_COUNT)
+    return {"mapped": mapped, "points": [[round(v, 4) for v in p] for p in points]}
 
 
 # ---------- control routes (passcode protected) ----------
