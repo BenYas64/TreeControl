@@ -517,7 +517,12 @@ async function pollTree() {
   requestAnimationFrame(animate);
   // Auto-reconnect on this device if a saved passcode still works
   if (passcode || !serverInfo.locked) {
-    try { await connect(passcode); } catch (e) { passcode = ""; }
+    try { await connect(passcode); } catch (e) {
+      passcode = "";
+      // The tree rejected the saved passcode, so it's out of date: forget it. Otherwise it
+      // would be retried on every visit, and each retry counts toward the lockout.
+      if (e.locked) { try { localStorage.removeItem("treecontrol-pass"); } catch (e2) {} }
+    }
   }
 })();
 </script>
