@@ -9,10 +9,11 @@ then drive the physical lights.
 
 ## Features
 
-- 8 effects: Off, Solid, Wipe, Rainbow, Comet chase, Candy cane, Twinkle, Rainbow spaz
+- 9 effects: Off, Solid, Wipe, Rainbow, Comet chase, Candy cane, Twinkle, Rainbow spaz, Fireworks
 - Effects follow the tree's real 3D shape (every light's position was mapped with a camera),
   not the order of the wire: random colors wipe across the tree in random directions, rainbow
-  bands rise up it, the comet spirals around it, and the candy cane stripes turn like a barber pole
+  bands rise up it, the comet spirals around it, the candy cane stripes turn like a barber pole,
+  and fireworks rise from the bottom and burst into spheres of sparks inside the tree
 - Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
 - Live preview canvas that draws every light at its real position and mirrors the real tree
   when connected
@@ -196,7 +197,8 @@ brightness:
 - **Candy cane** is up to 140 lights white as the stripes turn (55.3 W), so its white is dimmed
   to 239 to stay within the limit at that moment; the red is unchanged.
 
-The other effects peak well under 50 W. The limit applies to the real tree; the browser
+The other effects peak well under 50 W (Fireworks: about 20 W at most, with several bursts at
+once). The limit applies to the real tree; the browser
 preview shows the undimmed colors.
 
 ## Availability
@@ -235,5 +237,10 @@ loss (about 90 seconds). The Pi 3 draws roughly 1–2 W, so it can stay on all s
 2. For it to work in preview mode, add a matching JavaScript version to `FX` in
    `static/index.html` (same name as the `EFFECTS` key, same math). The positions there are
    `points[i]` (`[x, y, z]`), `Z[i]`, `ANGLE[i]` and `RADIUS[i]`.
+
+Fireworks is a port of `fireworks.py` from Tree Scripts, rewritten without numpy (the app
+doesn't install it). That script sends its colors to the strip without gamma correction, so the
+effect keeps the script's numbers and converts its result back through the gamma curve; the
+engine's gamma correction then turns them into the same LED levels the script used.
 
 If the tree is re-mapped, copy the new `coords.csv` from Tree Scripts into this folder and deploy.

@@ -247,6 +247,191 @@ class RainbowSpaz(Effect):
         return out
 
 
+class Fireworks(Effect):
+    """Rockets rise and burst into rings of colored sparks over a dim gray sky with slowly
+    drifting lighter patches. Port of fireworks.py from the Tree Scripts folder."""
+    label = "Fireworks"
+    RATE = 0.8                  # fireworks per second on average, at random moments
+    # Colors are in LED output units, like in fireworks.py, which sends them to the strip
+    # as they are. The engine gamma-corrects every color, so render() converts its result
+    # with _from_led() and the real tree shows the same colors as the script did.
+    SKY_GRAY = 4                # the dim sky (all three channels)
+    SKY_WHITE = 6               # the lighter patches
+    CLOUD_COVER = 0.35          # share of the tree covered by lighter patches
+    CLOUD_EDGE = 0.25           # softness of the patch edges (smaller = crisper)
+    RIPPLE_SIZE = 0.35          # size of the patches, in tree-heights
+    RIPPLE_SPEED = 0.06         # how fast the patches drift, in tree-heights per second
+    COLORS = [                  # (r, g, b), how often (relative weight)
+        ((0, 30, 255), 40),     # blue
+        ((255, 0, 10), 30),     # red
+        ((40, 255, 0), 20),     # green
+        ((255, 140, 0), 10),    # gold
+    ]
+    LAUNCH_TIME = 0.7           # seconds for the rocket to rise to its burst point
+    BURST_TIME = 1.6            # seconds the burst lasts
+    BURST_SIZE = (0.18, 0.32)   # final burst radius, in tree-heights
+    BURST_HEIGHT = (0.45, 0.9)  # where bursts happen (0 = bottom light, 1 = top)
+    SHELL = 0.10                # thickness of the expanding ring of sparks
+    ROCKET_SIZE = 0.09          # radius of the rising rocket's glow
+    GLITTER = 0.4               # random twinkle in the sparks (0 = smooth, 1 = very sparkly)
+    BOLDNESS = 2.0              # how solidly a firework's color covers the sky
+
+    def __init__(self, n):
+        super().__init__(n)
+        self.fireworks = []
+        self.next_launch = 0.0      # the first one goes up right away
+        self.gray = self._from_led(self.SKY_GRAY)
+        self.white = self._from_led(self.SKY_WHITE)
+        # A few random waves drifting through the tree, added up, make the soft sky patches.
+        # The random draws happen in the same order as in index.html.
+        self.waves = []
+        for _ in range(4):
+            heading = random.random() * 2 * math.pi       # random 3D direction, as in Wipe
+            up = 2 * random.random() - 1
+            flat = math.sqrt(1 - up * up)
+            dx, dy, dz = flat * math.cos(heading), flat * math.sin(heading), up * 0.6  # wider than tall
+            k = 2 * math.pi / self.RIPPLE_SIZE / math.sqrt(dx * dx + dy * dy + dz * dz)
+            phase = random.random() * 2 * math.pi
+            speed = (0.5 + random.random()) * self.RIPPLE_SPEED / self.RIPPLE_SIZE * 2 * math.pi
+            # where each light sits along this wave, so render() only adds the drift
+            along = [(x * dx + y * dy + z * dz) * k + phase for x, y, z in zip(self.x, self.y, self.z)]
+            self.waves.append((along, speed))
+
+    @staticmethod
+    def _from_led(v):
+        """LED output level -> the color to give the engine, which applies gamma to it."""
+        return 255 * (v / 255) ** (1 / config.GAMMA)
+
+    @staticmethod
+    def _to_led(v):
+        return 255 * (v / 255) ** config.GAMMA
+
+    def render(self, t, dt, color):
+        # Launch at random moments (a Poisson process, like the original): each wait is
+        # drawn at random, so sometimes two go up together and sometimes there's a pause.
+        while t >= self.next_launch:
+            self._launch(self.next_launch)
+            self.next_launch += -math.log(1.0 - random.random()) / self.RATE
+        self.fireworks = [fw for fw in self.fireworks
+                          if t - fw.t0 <= self.LAUNCH_TIME + self.BURST_TIME]
+
+        sky = self._sky(t)
+        glows = [self._glow(fw, t) for fw in self.fireworks]
+        out = []
+        for i in range(self.n):
+            # Where fireworks overlap, their colors mix (red + blue = purple)
+            r = g = b = 0.0
+            dark = 1.0   # how much of the sky still shows through
+            for fw, glow in zip(self.fireworks, glows):
+                w = glow[i]
+                if w > 0:
+                    r += w * fw.color[0]
+                    g += w * fw.color[1]
+                    b += w * fw.color[2]
+                    dark *= 1 - w
+            peak = max(r, g, b)
+            if peak == 0:   # no firework here, just sky
+                out.append((sky[i], sky[i], sky[i]))
+                continue
+            # The blend is scaled up so its brightest channel is 255, as vivid as a pure color,
+            # then laid over the sky in LED output units, as fireworks.py does
+            cover = 1 - dark
+            sky_led = self._to_led(sky[i]) * (1 - cover)
+            out.append(tuple(self._from_led(sky_led + m * 255 / peak * cover) for m in (r, g, b)))
+        return out
+
+    def _sky(self, t):
+        """The sky's color at each light (the same on all three channels)."""
+        s = [0.0] * self.n
+        for along, speed in self.waves:
+            s = [v + math.sin(a + speed * t) for v, a in zip(s, along)]
+        spread = math.sqrt(len(self.waves) / 2)   # makes the sum spread out about -1 to 1
+        s = [v / spread for v in s]
+        # The highest CLOUD_COVER share of the lights are inside a patch, with soft edges
+        threshold = quantile(s, 1 - self.CLOUD_COVER)
+        gray, white, edge = self.gray, self.white, self.CLOUD_EDGE
+        sky = []
+        for v in s:
+            c = (v - threshold) / edge + 0.5
+            c = 0.0 if c < 0 else 1.0 if c > 1 else c
+            sky.append(gray + (white - gray) * c * c * (3 - 2 * c))   # smoothstep: soft edges
+        return sky
+
+    def _launch(self, t0):
+        # The random draws happen in the same order as launch() in index.html
+        color = self._pick_color()
+        z = random.uniform(*self.BURST_HEIGHT)
+        # Burst somewhere inside the tree: within 70% of how wide the tree is at that height
+        near = [r for r, lz in zip(self.radius, self.z) if abs(lz - z) < 0.08]
+        r_max = max(near) * 0.7 if near else 0.1
+        r = r_max * math.sqrt(random.random())   # sqrt spreads bursts evenly over the area
+        a = random.random() * 2 * math.pi
+        size = random.uniform(*self.BURST_SIZE)
+        self.fireworks.append(Firework(t0, color, r * math.cos(a), r * math.sin(a), z, size))
+
+    def _pick_color(self):
+        """A random firework color; colors with a bigger weight come up more often."""
+        pick = random.random() * sum(weight for c, weight in self.COLORS)
+        for c, weight in self.COLORS:
+            pick -= weight
+            if pick < 0:
+                return c
+        return self.COLORS[-1][0]
+
+    def _glow(self, fw, t):
+        """How strongly this firework colors each light right now, 0 to 1."""
+        # (This runs for every light of every firework 40 times a second, so it uses
+        # if/else instead of the slower min()/max() to keep the Pi fast enough.)
+        age = t - fw.t0
+        bold = self.BOLDNESS
+        out = []
+        if age < self.LAUNCH_TIME:
+            # The rocket rises from the bottom of the tree, fast at first, slowing near the top
+            f = age / self.LAUNCH_TIME
+            cz = fw.bz * (1 - (1 - f) ** 2)
+            for x, y, z in zip(self.x, self.y, self.z):
+                dx, dy, dz = x - fw.bx, y - fw.by, z - cz
+                glow = (1 - math.sqrt(dx * dx + dy * dy + dz * dz) / self.ROCKET_SIZE) * bold
+                out.append(0.0 if glow < 0 else 1.0 if glow > 1 else glow)
+            return out
+        b = (age - self.LAUNCH_TIME) / self.BURST_TIME     # 0 to 1 through the burst
+        radius = fw.size * (1 - (1 - b) ** 3)              # flies out fast, then slows down
+        cz = fw.bz - 0.12 * b * b                          # the sparks droop with gravity
+        fade = max(0.0, 1 - b) ** 1.5
+        reach = radius + self.SHELL                        # lights farther out stay dark
+        inner = max(radius, 1e-3)
+        for x, y, z in zip(self.x, self.y, self.z):
+            sparkle = 1 - self.GLITTER * random.random()   # glitter (drawn for every light)
+            dx, dy, dz = x - fw.bx, y - fw.by, z - cz
+            d = math.sqrt(dx * dx + dy * dy + dz * dz)
+            if d >= reach:
+                out.append(0.0)
+                continue
+            shell = 1 - abs(d - radius) / self.SHELL       # the bright expanding ring
+            core = (1 - d / inner) * 0.35                  # a dimmer fill inside it
+            glow = (shell if shell > core else core) * fade * sparkle * bold
+            out.append(glow if glow < 1 else 1.0)
+        return out
+
+
+class Firework:
+    """One firework: launched at time t0, bursts at (bx, by, bz) into a ring `size` wide."""
+
+    def __init__(self, t0, color, bx, by, bz, size):
+        self.t0, self.color = t0, color
+        self.bx, self.by, self.bz = bx, by, bz
+        self.size = size
+
+
+def quantile(values, q):
+    """The value that a share q (0 to 1) of the values are below, like numpy.quantile."""
+    v = sorted(values)
+    pos = q * (len(v) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(v) - 1)
+    return v[lo] + (v[hi] - v[lo]) * (pos - lo)
+
+
 EFFECTS = {
     "off": Off,
     "solid": Solid,
@@ -256,4 +441,5 @@ EFFECTS = {
     "candycane": CandyCane,
     "twinkle": Twinkle,
     "spaz": RainbowSpaz,
+    "fireworks": Fireworks,
 }

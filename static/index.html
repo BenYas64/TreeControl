@@ -250,6 +250,89 @@ const FX = {
       },
     };
   },
+  fireworks: (n) => {   // rockets burst into rings of colored sparks over a dim, patchy sky
+    const RATE = 0.8, SKY_GRAY = 4, SKY_WHITE = 6, CLOUD_COVER = 0.35, CLOUD_EDGE = 0.25;
+    const RIPPLE_SIZE = 0.35, RIPPLE_SPEED = 0.06, LAUNCH_TIME = 0.7, BURST_TIME = 1.6;
+    const BURST_SIZE = [0.18, 0.32], BURST_HEIGHT = [0.45, 0.9], SHELL = 0.1, ROCKET_SIZE = 0.09;
+    const GLITTER = 0.4, BOLDNESS = 2;
+    const COLORS = [[[0, 30, 255], 40], [[255, 0, 10], 30], [[40, 255, 0], 20], [[255, 140, 0], 10]];
+    // Colors are in LED output units like fireworks.py; the real tree applies gamma 2.2 to
+    // every color, so the result is converted back the same way as in effects.py
+    const fromLed = (v) => 255 * (v / 255) ** (1 / 2.2), toLed = (v) => 255 * (v / 255) ** 2.2;
+    const uniform = ([a, b]) => a + (b - a) * Math.random();
+    const gray = fromLed(SKY_GRAY), white = fromLed(SKY_WHITE);
+    let fireworks = [], nextLaunch = 0;
+    const waves = [];   // random draws in the same order as Fireworks.__init__() in effects.py
+    for (let k = 0; k < 4; k++) {
+      const heading = Math.random() * 2 * Math.PI, up = 2 * Math.random() - 1, flat = Math.sqrt(1 - up * up);
+      const dx = flat * Math.cos(heading), dy = flat * Math.sin(heading), dz = up * 0.6;
+      const scale = 2 * Math.PI / RIPPLE_SIZE / Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const phase = Math.random() * 2 * Math.PI;
+      const speed = (0.5 + Math.random()) * RIPPLE_SPEED / RIPPLE_SIZE * 2 * Math.PI;
+      waves.push({ along: points.map(([x, y, z]) => (x * dx + y * dy + z * dz) * scale + phase), speed });
+    }
+    function sky(t) {   // the sky's level at each light: a gray sky with lighter drifting patches
+      let s = new Array(n).fill(0);
+      for (const w of waves) s = s.map((v, i) => v + Math.sin(w.along[i] + w.speed * t));
+      const spread = Math.sqrt(waves.length / 2);
+      s = s.map((v) => v / spread);
+      const sorted = Float64Array.from(s).sort(), pos = (1 - CLOUD_COVER) * (n - 1), lo = Math.floor(pos);
+      const threshold = sorted[lo] + (sorted[Math.min(lo + 1, n - 1)] - sorted[lo]) * (pos - lo);
+      return s.map((v) => {
+        const c = Math.min(1, Math.max(0, (v - threshold) / CLOUD_EDGE + 0.5));
+        return gray + (white - gray) * c * c * (3 - 2 * c);
+      });
+    }
+    function launch(t0) {   // random draws in the same order as Fireworks._launch() in effects.py
+      let pick = Math.random() * COLORS.reduce((sum, c) => sum + c[1], 0), color = COLORS[COLORS.length - 1][0];
+      for (const [c, weight] of COLORS) { pick -= weight; if (pick < 0) { color = c; break; } }
+      const bz = uniform(BURST_HEIGHT);
+      const near = RADIUS.filter((r, i) => Math.abs(Z[i] - bz) < 0.08);
+      const r = (near.length ? Math.max(...near) * 0.7 : 0.1) * Math.sqrt(Math.random());
+      const a = Math.random() * 2 * Math.PI, size = uniform(BURST_SIZE);
+      fireworks.push({ t0, color, bx: r * Math.cos(a), by: r * Math.sin(a), bz, size });
+    }
+    function glow(fw, t) {   // how strongly this firework colors each light, 0 to 1
+      const dist = ([x, y, z], cz) => {
+        const dx = x - fw.bx, dy = y - fw.by, dz = z - cz;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+      };
+      const age = t - fw.t0;
+      if (age < LAUNCH_TIME) {   // the rocket rising from the bottom
+        const cz = fw.bz * (1 - (1 - age / LAUNCH_TIME) ** 2);
+        return points.map((p) => Math.min(1, Math.max(0, (1 - dist(p, cz) / ROCKET_SIZE) * BOLDNESS)));
+      }
+      const b = (age - LAUNCH_TIME) / BURST_TIME, radius = fw.size * (1 - (1 - b) ** 3);
+      const cz = fw.bz - 0.12 * b * b, fade = Math.max(0, 1 - b) ** 1.5;
+      return points.map((p) => {
+        const sparkle = 1 - GLITTER * Math.random(), d = dist(p, cz);   // one draw per light, as in effects.py
+        if (d >= radius + SHELL) return 0;
+        const shell = 1 - Math.abs(d - radius) / SHELL, core = (1 - d / Math.max(radius, 1e-3)) * 0.35;
+        return Math.min(1, Math.max(shell, core) * fade * sparkle * BOLDNESS);
+      });
+    }
+    return {
+      render: (t) => {
+        while (t >= nextLaunch) {   // random gaps: sometimes two at once, sometimes a pause
+          launch(nextLaunch);
+          nextLaunch += -Math.log(1 - Math.random()) / RATE;
+        }
+        fireworks = fireworks.filter((fw) => t - fw.t0 <= LAUNCH_TIME + BURST_TIME);
+        const base = sky(t), glows = fireworks.map((fw) => glow(fw, t));
+        return base.map((s, i) => {
+          let r = 0, g = 0, b = 0, dark = 1;   // overlapping fireworks mix (red + blue = purple)
+          fireworks.forEach((fw, f) => {
+            const w = glows[f][i];
+            if (w > 0) { r += w * fw.color[0]; g += w * fw.color[1]; b += w * fw.color[2]; dark *= 1 - w; }
+          });
+          const peak = Math.max(r, g, b);
+          if (peak === 0) return [s, s, s];
+          const cover = 1 - dark, skyLed = toLed(s) * (1 - cover);
+          return [r, g, b].map((m) => fromLed(skyLed + m * 255 / peak * cover));
+        });
+      },
+    };
+  },
 };
 
 // Local (preview) state
