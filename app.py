@@ -99,6 +99,13 @@ def full_state():
         "max_brightness": config.MAX_BRIGHTNESS,
         "led_count": config.LED_COUNT,
         "locked": bool(config.PASSCODE),
+        # So the browser can estimate preview-mode power with the same numbers
+        "power_model": {
+            "watts_per_light": config.WATTS_PER_LIGHT,
+            "idle_watts_per_light": config.IDLE_WATTS_PER_LIGHT,
+            "gamma": config.GAMMA,
+            "avg_seconds": config.POWER_AVG_SECONDS,
+        },
     }
 
 
@@ -118,7 +125,7 @@ def get_state():
 
 @app.get("/api/frame")
 def get_frame():
-    return {"pixels": engine.frame_hex()}
+    return {"pixels": engine.frame_hex(), **engine.power()}   # power: estimated watts + average
 
 
 @app.get("/api/coords")

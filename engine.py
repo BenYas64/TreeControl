@@ -13,6 +13,7 @@ import time
 
 import config
 from effects import EFFECTS
+from power import MovingAverage, estimate_watts
 
 try:
     from rpi_ws281x import Color, PixelStrip, ws  # type: ignore
@@ -51,6 +52,8 @@ class LedEngine:
         self._t = 0.0
         self._last_change = time.monotonic()  # for the idle auto-off
         self._frame = [(0, 0, 0)] * self.n
+        self._watts = 0.0                                          # estimated, this frame
+        self._avg_watts = MovingAverage(config.POWER_AVG_SECONDS)  # ...and recent average
         self._stop = threading.Event()
         self._thread = None
         self.strip = None
@@ -133,6 +136,10 @@ class LedEngine:
             frame = self._frame
         return [rgb_to_hex(p) for p in frame]
 
+    def power(self):
+        with self.lock:
+            return {"watts": round(self._watts, 2), "avg_watts": round(self._avg_watts.value(), 2)}
+
     # ---------- render loop ----------
     def _run(self):
         period = 1.0 / config.FPS
@@ -159,8 +166,11 @@ class LedEngine:
                 log.exception("Effect %s crashed - showing black", self.effect_name)
                 out = [(0, 0, 0)] * self.n
 
+            watts = estimate_watts(out, brightness, _GAMMA_LUT)
             with self.lock:
                 self._frame = out
+                self._watts = watts
+                self._avg_watts.add(now, watts)
             self._write(out, brightness)
 
             elapsed = time.monotonic() - now

@@ -16,6 +16,8 @@ then drive the physical lights.
 - Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
 - Live preview canvas that draws every light at its real position and mirrors the real tree
   when connected
+- Live power estimate under the preview: watts right now and a 10-second moving average (for
+  the real tree when connected; for what the preview would draw otherwise)
 - Photos of the real tree below the controls (resized to 1200 px, metadata stripped)
 - Passcode-protected control; everyone else gets a browser-only preview
 - Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
@@ -44,7 +46,7 @@ Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
          ├─ GET  /               web UI (static/index.html)
          ├─ GET  /api/effects    list of effects
          ├─ GET  /api/state      current effect / color / brightness / speed
-         ├─ GET  /api/frame      current color of every pixel (live preview)
+         ├─ GET  /api/frame      current color of every pixel + estimated watts
          ├─ GET  /api/coords     3D position of every light (coords.csv)
          ├─ POST /api/auth       check passcode                ┐
          ├─ POST /api/effect     {name}                        │ need
@@ -94,6 +96,7 @@ Raspberry Pi 3 Model B  (Raspberry Pi OS, arm64)
 | `effects.py` | The effects (each is a small class) |
 | `coords.py` | Loads the lights' 3D positions from `coords.csv` (spiral fallback) |
 | `coords.csv` | Mapped 3D position of every light (from `analyze_tree.py` in Tree Scripts) |
+| `power.py` | Estimated LED power for each frame, and its moving average |
 | `config.py` | Pixel count, pin, FPS, limits; reads `.env` values |
 | `static/index.html` | Web UI: preview mode, connect flow, live tree canvas, photo gallery |
 | `static/photos/` | Photos of the real tree shown on the page |
@@ -150,6 +153,30 @@ Cloudflare creates the `tree` CNAME record automatically.
 - **502 Bad Gateway.** The service type was `HTTPS`. It must be `HTTP`: Cloudflare handles
   HTTPS for visitors; the hop inside the Pi is plain HTTP. If it still fails, try
   `127.0.0.1:8077` instead of `localhost:8077`.
+
+## Power estimate
+
+The Pi can't measure current, so the wattage display is calculated from what is sent to the
+lights. A WS2811 chip switches each of its red, green and blue LEDs on and off very fast, so a
+channel's power is proportional to its level after gamma correction, scaled by the overall
+brightness the same way the LED library does it. A dark light still draws a little for its
+chip. `power.py` does this on the Pi for every frame (40 a second) and keeps a 10-second moving
+average; the browser runs the same formula in preview mode.
+
+The defaults are typical for 12 V WS2811 bullet lights: **0.3 W per light at full white**
+(about 77 W for the whole tree with the chips) and **0.01 W per dark light** (2.5 W). To
+calibrate them for this tree, put a plug-in power meter on the LED power supply (not the Pi's):
+
+1. Select **Off** and note the reading: that's the dark power. Divide by 250 for
+   `TREE_IDLE_WATTS_PER_LIGHT`.
+2. Select **Solid**, white, brightness **127**, and note the reading. Brightness 127 is half
+   power, so it's gentler on the supply than full white. `TREE_WATTS_PER_LIGHT` =
+   (this reading − the Off reading) × 2 ÷ 250.
+3. Put both values in `.env` and run `./deploy.sh`.
+
+A meter at the wall also counts the supply's own losses, so the display will then show what
+the tree costs to run, not just what the lights use. `TREE_POWER_AVG_SECONDS` changes the
+averaging window.
 
 ## Availability
 

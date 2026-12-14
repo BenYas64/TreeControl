@@ -21,6 +21,13 @@ DEFAULT_COLOR = os.getenv("TREE_DEFAULT_COLOR", "#ff3c00")
 # Switch to "off" after this many minutes with no changes from the app (0 = never)
 IDLE_OFF_MINUTES = float(os.getenv("TREE_IDLE_OFF_MINUTES", "15"))
 
+# --- Power estimate (the wattage display) ---
+# Watts one light draws at full white and full brightness, and when it's dark (its chip still
+# draws a little). Defaults are typical for 12 V WS2811 bullet lights; measure yours to calibrate.
+WATTS_PER_LIGHT = float(os.getenv("TREE_WATTS_PER_LIGHT", "0.3"))
+IDLE_WATTS_PER_LIGHT = float(os.getenv("TREE_IDLE_WATTS_PER_LIGHT", "0.01"))
+POWER_AVG_SECONDS = float(os.getenv("TREE_POWER_AVG_SECONDS", "10"))   # moving-average window
+
 # --- Security ---
 # If set, every change (POST) needs this passcode. Leave blank to disable.
 PASSCODE = os.getenv("TREE_PASSCODE", "")

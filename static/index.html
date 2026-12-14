@@ -39,6 +39,9 @@
   input[type=color] { width: 48px; height: 38px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
   .swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 16px; }
+  .power { display: flex; gap: 28px; margin-top: 12px; }
+  .power b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .power span { font-size: 12px; color: var(--muted); }
   #msg.err { color: var(--red); }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
   dialog input { font: inherit; padding: 10px; width: 100%; margin: 10px 0; border-radius: 8px; border: 1px solid var(--line); background: #0b100e; color: var(--text); }
@@ -64,6 +67,10 @@
     <section class="card">
       <h2>Live preview</h2>
       <canvas id="tree" width="600" height="800"></canvas>
+      <div class="power">
+        <div><b id="watts">–</b><span>watts now</span></div>
+        <div><b id="avgwatts">–</b><span id="avglabel">average, last 10 s</span></div>
+      </div>
       <div id="previewhint" class="hint"></div>
     </section>
 
@@ -376,8 +383,9 @@ function updateModeUI() {
   $("mode").textContent = live ? (serverInfo.hardware ? "● connected to tree" : "● connected (simulator)") : "preview only";
   $("mode").className = "badge" + (live ? " live" : "");
   $("previewhint").textContent = live
-    ? "Mirrors what the real tree is showing."
-    : "You're playing with a preview. Connect with the passcode to control the real tree.";
+    ? "Mirrors what the real tree is showing. Watts are estimated from the colors and brightness."
+    : "You're playing with a preview. Connect with the passcode to control the real tree. " +
+      "Watts show what this would draw on the real tree.";
 }
 
 // =====================================================================
@@ -457,6 +465,44 @@ function draw(pixels, brightness) {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
 }
 
+// =====================================================================
+// Estimated power (same formula as power.py). In tree mode the server sends its own numbers;
+// in preview mode the browser works them out, using the server's settings (power_model).
+// =====================================================================
+let powerModel = { watts_per_light: 0.3, idle_watts_per_light: 0.01, gamma: 2.2, avg_seconds: 10 };
+let gammaLut = [], previewAvg = null, treePower = { watts: 0, avg_watts: 0 }, lastPowerText = 0;
+function setPowerModel(m) {
+  powerModel = m;
+  gammaLut = Array.from({ length: 256 }, (_, i) => Math.round(((i / 255) ** m.gamma) * 255));
+  previewAvg = movingAverage(m.avg_seconds);
+  $("avglabel").textContent = `average, last ${m.avg_seconds} s`;
+}
+const clamp255 = (x) => { x = Math.trunc(x); return x < 0 ? 0 : x > 255 ? 255 : x; };   // same as _clamp() in engine.py
+function estimateWatts(pixels, brightness) {
+  const scale = (Number(brightness) | 0) + 1;   // the LED library scales each channel by (brightness + 1) / 256, rounding down
+  let on = 0;                                    // how many channels are fully on, in total
+  for (const p of pixels) for (const c of p) on += (gammaLut[clamp255(c)] * scale) >> 8;
+  return pixels.length * powerModel.idle_watts_per_light + (on / 255) * (powerModel.watts_per_light / 3);
+}
+function movingAverage(seconds) {   // same as MovingAverage in power.py
+  const samples = [];               // [time, value], oldest first
+  let total = 0;
+  return {
+    add(now, value) {
+      samples.push([now, value]); total += value;
+      while (now - samples[0][0] > seconds) total -= samples.shift()[1];
+    },
+    value: () => (samples.length ? total / samples.length : 0),
+  };
+}
+function showPower(watts, avg) {   // refresh the numbers 4 times a second, so they're readable
+  const now = performance.now();
+  if (now - lastPowerText < 250) return;
+  lastPowerText = now;
+  $("watts").textContent = watts.toFixed(1) + " W";
+  $("avgwatts").textContent = avg.toFixed(1) + " W";
+}
+
 // Animation loop: preview mode renders locally, tree mode draws the server's frames.
 let lastTs = performance.now();
 function animate(ts) {
@@ -465,9 +511,14 @@ function animate(ts) {
   if (mode === "guest") {
     const d = dt * local.speed;
     localT += d;
-    draw(localFx.render(localT, d, hexToRgb(local.color)), local.brightness);
+    const pixels = localFx.render(localT, d, hexToRgb(local.color));
+    draw(pixels, local.brightness);
+    const watts = estimateWatts(pixels, local.brightness);
+    previewAvg.add(ts / 1000, watts);
+    showPower(watts, previewAvg.value());
   } else {
     draw(treePixels, treeState.brightness ?? 128);
+    showPower(treePower.watts, treePower.avg_watts);
   }
   requestAnimationFrame(animate);
 }
@@ -480,7 +531,9 @@ async function pollTree() {
   let lastStatePoll = 0;
   while (mode === "tree") {
     try {
-      treePixels = (await api("/api/frame")).pixels.map(hexToRgb);
+      const frame = await api("/api/frame");
+      treePixels = frame.pixels.map(hexToRgb);
+      treePower = { watts: frame.watts ?? 0, avg_watts: frame.avg_watts ?? 0 };
       if (Date.now() - lastStatePoll > 2000) {
         lastStatePoll = Date.now();
         treeState = await api("/api/state");
@@ -509,6 +562,7 @@ async function pollTree() {
   } catch (e) {
     setPoints(spiralPoints(serverInfo.led_count));
   }
+  setPowerModel(serverInfo.power_model || powerModel);   // defaults if the server is unreachable
   renderEffects();
   buildLayout();
   newLocalEffect();

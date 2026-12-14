@@ -1,0 +1,43 @@
+"""Estimated LED power, for the wattage display on the page.
+
+The Pi can't measure current, so this works it out from what is sent to the lights. Each
+WS2811 chip switches its red, green and blue LEDs on and off very fast; a channel at level
+128 (after gamma correction) is on about half the time and draws about half its full power.
+rpi_ws281x also scales every channel by the overall brightness. A dark light still draws a
+little power for its chip. Same formula as estimateWatts() in static/index.html.
+
+Calibrate WATTS_PER_LIGHT / IDLE_WATTS_PER_LIGHT in .env with a power meter (see README).
+"""
+from collections import deque
+
+import config
+
+
+def estimate_watts(pixels, brightness, gamma_lut):
+    """Watts the lights draw for one frame.
+
+    pixels: one (r, g, b) per light, 0-255, before gamma correction
+    brightness: the overall brightness, 0-255
+    """
+    scale = brightness + 1   # rpi_ws281x scales each channel by (brightness + 1) / 256, rounding down
+    on = sum((gamma_lut[c] * scale) >> 8 for pixel in pixels for c in pixel) / 255   # channels fully on
+    channel_watts = config.WATTS_PER_LIGHT / 3                                     # red, green, blue
+    return len(pixels) * config.IDLE_WATTS_PER_LIGHT + on * channel_watts
+
+
+class MovingAverage:
+    """Average of the values added during the last `seconds` seconds."""
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.samples = deque()   # (time, value), oldest first
+        self.total = 0.0
+
+    def add(self, now, value):
+        self.samples.append((now, value))
+        self.total += value
+        while now - self.samples[0][0] > self.seconds:   # drop samples older than the window
+            self.total -= self.samples.popleft()[1]
+
+    def value(self):
+        return self.total / len(self.samples) if self.samples else 0.0
