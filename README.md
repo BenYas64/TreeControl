@@ -16,8 +16,8 @@ then drive the physical lights.
 - Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
 - Live preview canvas that draws every light at its real position and mirrors the real tree
   when connected
-- Live power estimate under the preview: watts right now and a 10-second moving average (for
-  the real tree when connected; for what the preview would draw otherwise)
+- Live power estimate of the real tree while connected: watts right now and a 10-second moving
+  average
 - Photos of the real tree below the controls (resized to 1200 px, metadata stripped)
 - Passcode-protected control; everyone else gets a browser-only preview
 - Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
@@ -161,7 +161,8 @@ lights. A WS2811 chip switches each of its red, green and blue LEDs on and off v
 channel's power is proportional to its level after gamma correction, scaled by the overall
 brightness the same way the LED library does it. A dark light still draws a little for its
 chip. `power.py` does this on the Pi for every frame (40 a second) and keeps a 10-second moving
-average; the browser runs the same formula in preview mode.
+average. The page shows it only while connected; preview mode has no wattage, since nothing
+is running on the real tree.
 
 The defaults are typical for 12 V WS2811 bullet lights: **0.3 W per light at full white**
 (about 77 W for the whole tree with the chips) and **0.01 W per dark light** (2.5 W). To

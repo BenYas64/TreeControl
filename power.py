@@ -4,7 +4,7 @@ The Pi can't measure current, so this works it out from what is sent to the ligh
 WS2811 chip switches its red, green and blue LEDs on and off very fast; a channel at level
 128 (after gamma correction) is on about half the time and draws about half its full power.
 rpi_ws281x also scales every channel by the overall brightness. A dark light still draws a
-little power for its chip. Same formula as estimateWatts() in static/index.html.
+little power for its chip. The page shows the result only while connected to the tree.
 
 Calibrate WATTS_PER_LIGHT / IDLE_WATTS_PER_LIGHT in .env with a power meter (see README).
 """
