@@ -16,6 +16,7 @@ Effects follow the real 3D shape of the tree (coords.csv), not the order of the 
 To add an effect: write a class below and add it to EFFECTS at the bottom, then add
 the same math to FX in static/index.html so preview mode matches.
 """
+import bisect
 import colorsys
 import math
 import random
@@ -37,9 +38,14 @@ def scale(color, k):
 class Effect:
     label = ""
     uses_color = False
+    # The speed slider normally speeds an effect up (t and dt are scaled by it). An effect with
+    # a rate_label runs in real time instead, and the engine puts the slider's value in
+    # self.rate (e.g. fireworks per second). The page shows rate_label in place of "Speed".
+    rate_label = ""
 
     def __init__(self, n):
         self.n = n
+        self.rate = 1.0
         self._spawn_debt = 0.0
         points, _ = tree_points(n)
         self.x = [x for x, y, z in points]
@@ -251,7 +257,7 @@ class Fireworks(Effect):
     """Rockets rise and burst into rings of colored sparks over a dim gray sky with slowly
     drifting lighter patches. Port of fireworks.py from the Tree Scripts folder."""
     label = "Fireworks"
-    RATE = 0.8                  # fireworks per second on average, at random moments
+    rate_label = "Fireworks per second"   # the speed slider sets self.rate (0.1 to 5)
     # Colors are in LED output units, like in fireworks.py, which sends them to the strip
     # as they are. The engine gamma-corrects every color, so render() converts its result
     # with _from_led() and the real tree shows the same colors as the script did.
@@ -261,11 +267,11 @@ class Fireworks(Effect):
     CLOUD_EDGE = 0.25           # softness of the patch edges (smaller = crisper)
     RIPPLE_SIZE = 0.35          # size of the patches, in tree-heights
     RIPPLE_SPEED = 0.06         # how fast the patches drift, in tree-heights per second
-    COLORS = [                  # (r, g, b), how often (relative weight)
-        ((0, 30, 255), 40),     # blue
-        ((255, 0, 10), 30),     # red
-        ((40, 255, 0), 20),     # green
-        ((255, 140, 0), 10),    # gold
+    COLORS = [                  # (r, g, b), percent of fireworks
+        ((0, 30, 255), 40),     # blue   40%
+        ((255, 0, 10), 30),     # red    30%
+        ((40, 255, 0), 20),     # green  20%
+        ((255, 140, 0), 10),    # gold   10%
     ]
     LAUNCH_TIME = 0.7           # seconds for the rocket to rise to its burst point
     BURST_TIME = 1.6            # seconds the burst lasts
@@ -279,7 +285,10 @@ class Fireworks(Effect):
     def __init__(self, n):
         super().__init__(n)
         self.fireworks = []
-        self.next_launch = 0.0      # the first one goes up right away
+        self.wait = 0.0             # until the next launch; the first one goes up right away
+        # The lights sorted by height, so a firework only checks the lights near its height
+        self.by_height = sorted(range(n), key=lambda i: self.z[i])
+        self.heights = [self.z[i] for i in self.by_height]
         self.gray = self._from_led(self.SKY_GRAY)
         self.white = self._from_led(self.SKY_WHITE)
         # A few random waves drifting through the tree, added up, make the soft sky patches.
@@ -307,37 +316,42 @@ class Fireworks(Effect):
         return 255 * (v / 255) ** config.GAMMA
 
     def render(self, t, dt, color):
-        # Launch at random moments (a Poisson process, like the original): each wait is
-        # drawn at random, so sometimes two go up together and sometimes there's a pause.
-        while t >= self.next_launch:
-            self._launch(self.next_launch)
-            self.next_launch += -math.log(1.0 - random.random()) / self.RATE
+        # Launch at random moments (a Poisson process, like the original), so sometimes two go
+        # up together and sometimes there's a pause. Each wait is drawn at random and counted
+        # in launches, not seconds, so moving the slider changes the rate right away.
+        self.wait -= self.rate * dt
+        while self.wait <= 0:
+            self._launch(t)
+            self.wait += -math.log(1.0 - random.random())   # on average 1 launch
         self.fireworks = [fw for fw in self.fireworks
                           if t - fw.t0 <= self.LAUNCH_TIME + self.BURST_TIME]
 
+        # Add up the fireworks over each light. Where they overlap, their colors mix
+        # (red + blue = purple) and together they hide more of the sky.
+        n = self.n
+        red, green, blue = [0.0] * n, [0.0] * n, [0.0] * n
+        dark = [1.0] * n   # how much of the sky still shows through
+        for fw in self.fireworks:
+            fr, fg, fb = fw.color
+            for i, w in self._glow(fw, t):
+                red[i] += w * fr
+                green[i] += w * fg
+                blue[i] += w * fb
+                dark[i] *= 1 - w
+
         sky = self._sky(t)
-        glows = [self._glow(fw, t) for fw in self.fireworks]
         out = []
-        for i in range(self.n):
-            # Where fireworks overlap, their colors mix (red + blue = purple)
-            r = g = b = 0.0
-            dark = 1.0   # how much of the sky still shows through
-            for fw, glow in zip(self.fireworks, glows):
-                w = glow[i]
-                if w > 0:
-                    r += w * fw.color[0]
-                    g += w * fw.color[1]
-                    b += w * fw.color[2]
-                    dark *= 1 - w
-            peak = max(r, g, b)
-            if peak == 0:   # no firework here, just sky
+        for i in range(n):
+            if dark[i] == 1.0:   # no firework here, just sky
                 out.append((sky[i], sky[i], sky[i]))
                 continue
             # The blend is scaled up so its brightest channel is 255, as vivid as a pure color,
             # then laid over the sky in LED output units, as fireworks.py does
-            cover = 1 - dark
+            mix = (red[i], green[i], blue[i])
+            peak = max(mix)
+            cover = 1 - dark[i]
             sky_led = self._to_led(sky[i]) * (1 - cover)
-            out.append(tuple(self._from_led(sky_led + m * 255 / peak * cover) for m in (r, g, b)))
+            out.append(tuple(self._from_led(sky_led + m * 255 / peak * cover) for m in mix))
         return out
 
     def _sky(self, t):
@@ -362,8 +376,8 @@ class Fireworks(Effect):
         color = self._pick_color()
         z = random.uniform(*self.BURST_HEIGHT)
         # Burst somewhere inside the tree: within 70% of how wide the tree is at that height
-        near = [r for r, lz in zip(self.radius, self.z) if abs(lz - z) < 0.08]
-        r_max = max(near) * 0.7 if near else 0.1
+        layer = [r for r, lz in zip(self.radius, self.z) if abs(lz - z) < 0.08]
+        r_max = max(layer) * 0.7 if layer else 0.1
         r = r_max * math.sqrt(random.random())   # sqrt spreads bursts evenly over the area
         a = random.random() * 2 * math.pi
         size = random.uniform(*self.BURST_SIZE)
@@ -379,9 +393,11 @@ class Fireworks(Effect):
         return self.COLORS[-1][0]
 
     def _glow(self, fw, t):
-        """How strongly this firework colors each light right now, 0 to 1."""
-        # (This runs for every light of every firework 40 times a second, so it uses
-        # if/else instead of the slower min()/max() to keep the Pi fast enough.)
+        """The lights this firework colors right now, as (light, strength 0 to 1) pairs.
+        Lights it doesn't reach are left out."""
+        # (This runs 40 times a second for every firework, up to about 20 at once, so it only
+        # looks at lights near the firework's height, and uses if/else instead of the slower
+        # min()/max() to keep the Pi fast enough.)
         age = t - fw.t0
         bold = self.BOLDNESS
         out = []
@@ -389,10 +405,13 @@ class Fireworks(Effect):
             # The rocket rises from the bottom of the tree, fast at first, slowing near the top
             f = age / self.LAUNCH_TIME
             cz = fw.bz * (1 - (1 - f) ** 2)
-            for x, y, z in zip(self.x, self.y, self.z):
-                dx, dy, dz = x - fw.bx, y - fw.by, z - cz
-                glow = (1 - math.sqrt(dx * dx + dy * dy + dz * dz) / self.ROCKET_SIZE) * bold
-                out.append(0.0 if glow < 0 else 1.0 if glow > 1 else glow)
+            reach = self.ROCKET_SIZE
+            for i in self._at_height(cz, reach):
+                dx, dy, dz = self.x[i] - fw.bx, self.y[i] - fw.by, self.z[i] - cz
+                d = math.sqrt(dx * dx + dy * dy + dz * dz)
+                if d < reach:
+                    glow = (1 - d / reach) * bold
+                    out.append((i, glow if glow < 1 else 1.0))
             return out
         b = (age - self.LAUNCH_TIME) / self.BURST_TIME     # 0 to 1 through the burst
         radius = fw.size * (1 - (1 - b) ** 3)              # flies out fast, then slows down
@@ -400,18 +419,24 @@ class Fireworks(Effect):
         fade = max(0.0, 1 - b) ** 1.5
         reach = radius + self.SHELL                        # lights farther out stay dark
         inner = max(radius, 1e-3)
-        for x, y, z in zip(self.x, self.y, self.z):
-            sparkle = 1 - self.GLITTER * random.random()   # glitter (drawn for every light)
-            dx, dy, dz = x - fw.bx, y - fw.by, z - cz
+        for i in self._at_height(cz, reach):
+            dx, dy, dz = self.x[i] - fw.bx, self.y[i] - fw.by, self.z[i] - cz
             d = math.sqrt(dx * dx + dy * dy + dz * dz)
             if d >= reach:
-                out.append(0.0)
                 continue
+            sparkle = 1 - self.GLITTER * random.random()   # glitter
             shell = 1 - abs(d - radius) / self.SHELL       # the bright expanding ring
             core = (1 - d / inner) * 0.35                  # a dimmer fill inside it
             glow = (shell if shell > core else core) * fade * sparkle * bold
-            out.append(glow if glow < 1 else 1.0)
+            out.append((i, glow if glow < 1 else 1.0))
         return out
+
+    def _at_height(self, cz, reach):
+        """The lights less than `reach` above or below height cz, lowest first. Only these
+        can be within `reach` of a point at that height."""
+        lo = bisect.bisect_left(self.heights, cz - reach)
+        hi = bisect.bisect_left(self.heights, cz + reach)
+        return self.by_height[lo:hi]
 
 
 class Firework:

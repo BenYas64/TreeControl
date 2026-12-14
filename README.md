@@ -14,7 +14,8 @@ then drive the physical lights.
   not the order of the wire: random colors wipe across the tree in random directions, rainbow
   bands rise up it, the comet spirals around it, the candy cane stripes turn like a barber pole,
   and fireworks rise from the bottom and burst into spheres of sparks inside the tree
-- Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×)
+- Color picker with presets, brightness slider (0–255) and speed slider (0.1×–5×); for
+  Fireworks the speed slider sets fireworks per second instead (0.1–5)
 - Live preview canvas that draws every light at its real position and mirrors the real tree
   when connected
 - Live power estimate of the real tree while connected: watts right now and a 10-second moving
@@ -197,9 +198,9 @@ brightness:
 - **Candy cane** is up to 140 lights white as the stripes turn (55.3 W), so its white is dimmed
   to 239 to stay within the limit at that moment; the red is unchanged.
 
-The other effects peak well under 50 W (Fireworks: about 20 W at most, with several bursts at
-once). The limit applies to the real tree; the browser
-preview shows the undimmed colors.
+The other effects peak well under 50 W (Fireworks: about 35 W at most, at 5 per second with up
+to 20 bursts at once). The limit applies to the real tree; the browser preview shows the
+undimmed colors.
 
 ## Availability
 
@@ -237,10 +238,16 @@ loss (about 90 seconds). The Pi 3 draws roughly 1–2 W, so it can stay on all s
 2. For it to work in preview mode, add a matching JavaScript version to `FX` in
    `static/index.html` (same name as the `EFFECTS` key, same math). The positions there are
    `points[i]` (`[x, y, z]`), `Z[i]`, `ANGLE[i]` and `RADIUS[i]`.
+3. To use the speed slider for something other than speed, give the class a `rate_label`
+   (Fireworks: `"Fireworks per second"`). The engine then runs it in real time and puts the
+   slider's value in `self.rate`, and the page shows the label in place of "Speed". The
+   JavaScript version gets a `rate` property that the preview sets the same way.
 
 Fireworks is a port of `fireworks.py` from Tree Scripts, rewritten without numpy (the app
 doesn't install it). That script sends its colors to the strip without gamma correction, so the
 effect keeps the script's numbers and converts its result back through the gamma curve; the
-engine's gamma correction then turns them into the same LED levels the script used.
+engine's gamma correction then turns them into the same LED levels the script used. The colors
+are 40% blue, 30% red, 20% green and 10% gold, as in the script. With up to 20 fireworks at once,
+each one only checks the lights near its own height, which keeps a frame under 25 ms on the Pi 3.
 
 If the tree is re-mapped, copy the new `coords.csv` from Tree Scripts into this folder and deploy.

@@ -164,10 +164,16 @@ class LedEngine:
 
             with self.lock:
                 self._turn_off_if_idle(now)
-                dt = real_dt * self.speed
+                effect = self._effect
+                if effect.rate_label:
+                    # This effect reads the speed slider as a rate (e.g. fireworks per
+                    # second) and runs in real time
+                    effect.rate = self.speed
+                    dt = real_dt
+                else:
+                    dt = real_dt * self.speed
                 self._t += dt
                 t = self._t
-                effect = self._effect
                 color = self.color
                 brightness = self.brightness
 

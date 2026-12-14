@@ -107,7 +107,8 @@ def full_state():
 @app.get("/api/effects")
 def list_effects():
     return [
-        {"name": name, "label": cls.label, "uses_color": cls.uses_color}
+        {"name": name, "label": cls.label, "uses_color": cls.uses_color,
+         "rate_label": cls.rate_label}
         for name, cls in EFFECTS.items()
     ]
 
