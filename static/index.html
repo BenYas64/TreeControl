@@ -40,8 +40,7 @@
   .swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 16px; }
   .power { display: flex; gap: 28px; margin-top: 12px; }
-  .power[hidden] { display: none; }
-  .power b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .power[hidden] { display: none; }  .power b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
   .power span { font-size: 12px; color: var(--muted); }
   #msg.err { color: var(--red); }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
@@ -93,7 +92,6 @@
 
       <label>Brightness <b id="bval">–</b></label>
       <input type="range" id="brightness" min="0" max="255" value="128">
-
       <label>Speed <b id="sval">–</b></label>
       <input type="range" id="speed" min="0.1" max="5" step="0.1" value="1">
 
@@ -412,7 +410,8 @@ function applyState(s) {
   document.querySelectorAll("#effects button").forEach((b) =>
     b.classList.toggle("active", b.dataset.name === s.effect));
   if (document.activeElement !== $("color")) $("color").value = s.color;
-  $("brightness").max = serverInfo.max_brightness;
+  // The server caps Solid's brightness per color (see SOLID_MAX_WATTS), so the slider stops there
+  $("brightness").max = s.brightness_max ?? serverInfo.max_brightness;
   if (document.activeElement !== $("brightness")) $("brightness").value = s.brightness;
   if (document.activeElement !== $("speed")) $("speed").value = s.speed;
   $("bval").textContent = s.brightness;

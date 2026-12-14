@@ -27,6 +27,11 @@ IDLE_OFF_MINUTES = float(os.getenv("TREE_IDLE_OFF_MINUTES", "15"))
 WATTS_PER_LIGHT = float(os.getenv("TREE_WATTS_PER_LIGHT", "0.3"))
 IDLE_WATTS_PER_LIGHT = float(os.getenv("TREE_IDLE_WATTS_PER_LIGHT", "0.01"))
 POWER_AVG_SECONDS = float(os.getenv("TREE_POWER_AVG_SECONDS", "10"))   # moving-average window
+# Power limit, in (estimated) watts. 0 = no limit.
+#  - Solid: the brightness slider stops at the highest level within it for the chosen color
+#    (white stops at 161 with the defaults)
+#  - Wipe and Candy cane: colors that would go over it at full brightness are dimmed slightly
+MAX_WATTS = float(os.getenv("TREE_MAX_WATTS", "50"))
 
 # --- Security ---
 # If set, every change (POST) needs this passcode. Leave blank to disable.

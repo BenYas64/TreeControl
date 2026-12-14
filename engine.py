@@ -13,7 +13,7 @@ import time
 
 import config
 from effects import EFFECTS
-from power import MovingAverage, estimate_watts
+from power import GAMMA_LUT, MovingAverage, estimate_watts, max_brightness_for
 
 try:
     from rpi_ws281x import Color, PixelStrip, ws  # type: ignore
@@ -22,8 +22,6 @@ except ImportError:
     HARDWARE = False
 
 log = logging.getLogger("treecontrol")
-
-_GAMMA_LUT = [round(((i / 255) ** config.GAMMA) * 255) for i in range(256)]
 
 
 def hex_to_rgb(value):
@@ -49,6 +47,7 @@ class LedEngine:
         self.brightness = min(config.DEFAULT_BRIGHTNESS, config.MAX_BRIGHTNESS)
         self.speed = 1.0
         self._effect = EFFECTS[self.effect_name](self.n)
+        self._update_brightness_limit()   # sets self.brightness_max
         self._t = 0.0
         self._last_change = time.monotonic()  # for the idle auto-off
         self._frame = [(0, 0, 0)] * self.n
@@ -96,11 +95,12 @@ class LedEngine:
     def set_color(self, hex_value):
         with self.lock:
             self.color = hex_to_rgb(hex_value)
+            self._update_brightness_limit()
             self._last_change = time.monotonic()
 
     def set_brightness(self, value):
         with self.lock:
-            self.brightness = max(0, min(int(value), config.MAX_BRIGHTNESS))
+            self.brightness = max(0, min(int(value), self.brightness_max))
             self._last_change = time.monotonic()
 
     def set_speed(self, value):
@@ -113,6 +113,18 @@ class LedEngine:
         self.effect_name = name
         self._effect = EFFECTS[name](self.n)
         self._t = 0.0
+        self._update_brightness_limit()
+
+    def _update_brightness_limit(self):
+        # Caller must hold self.lock. Solid lights every LED in the same color, so its brightness
+        # is capped to stay within MAX_WATTS for that color (white: 161 with the default
+        # power model). Other effects only have MAX_BRIGHTNESS. Worked out once per effect or
+        # color change, and lowers the current brightness if it's above the new limit.
+        limit = config.MAX_BRIGHTNESS
+        if self.effect_name == "solid" and config.MAX_WATTS > 0:
+            limit = min(limit, max_brightness_for(self.color, self.n, config.MAX_WATTS, GAMMA_LUT))
+        self.brightness_max = limit
+        self.brightness = min(self.brightness, limit)
 
     def _turn_off_if_idle(self, now):
         # Caller must hold self.lock. Runs on the render thread, so it works
@@ -128,6 +140,7 @@ class LedEngine:
                 "effect": self.effect_name,
                 "color": rgb_to_hex(self.color),
                 "brightness": self.brightness,
+                "brightness_max": self.brightness_max,   # the slider's limit right now
                 "speed": self.speed,
             }
 
@@ -166,7 +179,7 @@ class LedEngine:
                 log.exception("Effect %s crashed - showing black", self.effect_name)
                 out = [(0, 0, 0)] * self.n
 
-            watts = estimate_watts(out, brightness, _GAMMA_LUT)
+            watts = estimate_watts(out, brightness, GAMMA_LUT)
             with self.lock:
                 self._frame = out
                 self._watts = watts
@@ -179,7 +192,7 @@ class LedEngine:
     def _write(self, pixels, brightness):
         if not self.strip:
             return
-        g = _GAMMA_LUT
+        g = GAMMA_LUT
         self.strip.setBrightness(brightness)
         for i, (r, gr, b) in enumerate(pixels):
             self.strip.setPixelColor(i, Color(g[r], g[gr], g[b]))

@@ -18,6 +18,9 @@ then drive the physical lights.
   when connected
 - Live power estimate of the real tree while connected: watts right now and a 10-second moving
   average
+- 50 W power limit: for Solid, the brightness slider stops at the highest level that stays
+  within it for the exact color (161 for white); Wipe and Candy cane slightly dim just the
+  colors that would go over
 - Photos of the real tree below the controls (resized to 1200 px, metadata stripped)
 - Passcode-protected control; everyone else gets a browser-only preview
 - Public HTTPS URL with no open ports on the home network (Cloudflare Tunnel)
@@ -178,6 +181,23 @@ calibrate them for this tree, put a plug-in power meter on the LED power supply 
 A meter at the wall also counts the supply's own losses, so the display will then show what
 the tree costs to run, not just what the lights use. `TREE_POWER_AVG_SECONDS` changes the
 averaging window.
+
+**The 50 W limit** (`TREE_MAX_WATTS`, `0` = no limit) keeps the tree within 50 W by the same
+estimate, so calibrating the power settings moves it. Three effects could go over it at full
+brightness:
+
+- **Solid** lights every LED in one color (77.5 W for full white). The engine works out the
+  highest brightness that keeps the exact chosen color within the limit and won't go above
+  it, however the request arrives; the page's slider stops there too. White stops at 161
+  (49.85 W); colors close to white stop a little higher (`#f0f0f0` at 184).
+- **Wipe** fills the tree with random colors. Colors near pure yellow, cyan and magenta light
+  two LEDs per bulb (up to 52.5 W), so just those are dimmed slightly (by 2% at most) when
+  they're picked.
+- **Candy cane** is up to 140 lights white as the stripes turn (55.3 W), so its white is dimmed
+  to 239 to stay within the limit at that moment; the red is unchanged.
+
+The other effects peak well under 50 W. The limit applies to the real tree; the browser
+preview shows the undimmed colors.
 
 ## Availability
 

@@ -20,7 +20,9 @@ import colorsys
 import math
 import random
 
+import config
 from coords import angle_turns, tree_points
+from power import GAMMA_LUT, estimate_watts, limit_color
 
 
 def hsv(h, s=1.0, v=1.0):
@@ -89,7 +91,9 @@ class Wipe(Effect):
         # The random draws happen in the same order as nextWipe() in index.html
         # Random color, at least 1/6 of the color wheel away from the last one so the wipe shows
         self.hue = (self.hue + 1 / 6 + random.random() * 2 / 3) % 1.0
-        self.old, self.new = self.new, hsv(self.hue)
+        # Colors near pure yellow, cyan and magenta light two LEDs per bulb and would go over
+        # MAX_WATTS once they fill the tree, so just those get dimmed slightly (real tree only)
+        self.old, self.new = self.new, limit_color(hsv(self.hue), self.n, config.MAX_WATTS)
         # Random direction in 3D, spread evenly over all directions
         heading = random.random() * 2 * math.pi
         up = 2 * random.random() - 1      # -1 = straight down, 0 = sideways, 1 = straight up
@@ -161,13 +165,36 @@ class CandyCane(Effect):
     STRIPES = 2     # red/white pairs around the tree
     TWISTS = 2.0    # times each stripe wraps around from bottom to top
     SPEED = 0.5     # stripes per second
+    RED, WHITE = (255, 0, 0), (255, 255, 255)
+
+    def __init__(self, n):
+        super().__init__(n)
+        # Each light's place in the stripe pattern (0 to 1); as the stripes turn, the lights
+        # in one half-turn window are white, so the number of white lights changes over time.
+        self.base = [(a * self.STRIPES + z * self.TWISTS) % 1.0 for z, a in zip(self.z, self.angle)]
+        # At the moment the most lights are white, the tree must still stay within MAX_WATTS,
+        # so dim the white just enough for that (real tree only; red stays as it is)
+        most_white = most_in_half_turn(self.base)
+        red_watts = estimate_watts([self.RED], config.MAX_BRIGHTNESS, GAMMA_LUT) * (n - most_white)
+        self.white = limit_color(self.WHITE, most_white, config.MAX_WATTS, red_watts)
 
     def render(self, t, dt, color):
-        out = []
-        for z, a in zip(self.z, self.angle):
-            phase = a * self.STRIPES + z * self.TWISTS - t * self.SPEED
-            out.append((255, 0, 0) if phase % 1.0 < 0.5 else (255, 255, 255))
-        return out
+        shift = t * self.SPEED
+        return [self.RED if (b - shift) % 1.0 < 0.5 else self.white for b in self.base]
+
+
+def most_in_half_turn(values):
+    """The most of these values (0 to 1, wrapping around like angles) that fit inside any
+    window half a turn wide. Sorted, so each window is a run of neighbours: slide a window
+    start along the values and see how far its end reaches."""
+    v = sorted(values)
+    wrapped = v + [x + 1.0 for x in v]   # go round twice so a window can cross from 1 back to 0
+    best = end = 0
+    for start in range(len(v)):
+        while end < start + len(v) and wrapped[end] < wrapped[start] + 0.5:
+            end += 1
+        best = max(best, end - start)
+    return best
 
 
 class Twinkle(Effect):
